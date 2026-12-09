@@ -21,7 +21,7 @@ export function App() {
   return (
     <>
       <header className="top">
-        <button className="brand" onClick={() => { setCohortId(null); setAdminView(false); }}>Cohort Analytics</button>
+        <button className="brand" onClick={() => { setCohortId(null); setAdminView(false); }}>V-Analyse</button>
         {user.role === "admin" && <button className="ghost" onClick={() => { setCohortId(null); setAdminView(true); }}>Admin</button>}
         <span className="grow" />
         <span className="muted small">{user.email}</span>

@@ -26,7 +26,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (u: User) => void }) {
   return (
     <div className="center">
       <div className="card narrow">
-        <h1>Cohort Analytics</h1>
+        <h1>V-Analyse</h1>
         <p className="muted">Pool your marks privately with your class. See where you stand, what you need next, and what a score would change.</p>
         <div ref={ref} />
         {err && <p className="error">{err}</p>}
