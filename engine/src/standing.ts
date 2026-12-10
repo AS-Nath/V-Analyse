@@ -1,6 +1,7 @@
 import { finalAggregate } from "./aggregation";
 import { gradeFor, absoluteBoundaries, relativeBoundaries } from "./grading";
 import { mean, popSd } from "./numeric";
+import { silentScores, type SilentSpec, type SilentSummary } from "./silent";
 import type { AbsoluteBoundaries, Boundaries, CourseConfig, Grade, Marks } from "./types";
 
 export type Confidence = "low" | "moderate" | "good";
@@ -11,8 +12,10 @@ export interface StandingResult {
   codes: string[];
   /** Weight (out of 100 final points) those assessments cover. */
   coveredWeight: number;
-  /** Students compared, you included. */
+  /** Real students compared, you included. Synthetic silent students are never counted here. */
   n: number;
+  /** Size of the population the statistics below describe: n, plus modelled silent students when `silent` is set. */
+  modelledN: number;
   /** Everyone's score is rescaled to /100 of the covered weight so partial totals are comparable. */
   yourScaled: number;
   mean: number;
@@ -23,6 +26,10 @@ export interface StandingResult {
   estimatedGrade: Grade;
   boundaries: Boundaries;
   confidence: Confidence;
+  /** Present only when the caller supplied a silent-student assumption. */
+  silent?: SilentSummary;
+  /** The same headline numbers with no silent-student assumption, for comparison. Present only alongside `silent`. */
+  unadjusted?: { mean: number; sd: number; percentile: number; estimatedGrade: Grade };
 }
 export interface StandingWithheld { available: false; reason: "no_marks" | "too_few_peers"; n: number; minPeers: number }
 
@@ -35,14 +42,33 @@ export function coveredWeight(cfg: CourseConfig, codes: string[]): number {
   return finalAggregate(cfg, full);
 }
 
+/** Mean, SD, percentile, boundaries and grade of `mine` within a population of scaled scores. */
+function summarise(pop: number[], mine: number, mode: "relative" | "absolute", cutoffs?: AbsoluteBoundaries["cutoffs"]) {
+  const mu = mean(pop), sd = popSd(pop);
+  const below = pop.filter((s) => s < mine - 1e-9).length, ties = pop.filter((s) => Math.abs(s - mine) <= 1e-9).length;
+  const boundaries = mode === "relative" ? relativeBoundaries(pop) : absoluteBoundaries(cutoffs);
+  return {
+    mu, sd, boundaries,
+    zScore: sd > 1e-9 ? (mine - mu) / sd : null,
+    percentile: Math.round(((below + ties / 2) / pop.length) * 100),
+    estimatedGrade: gradeFor(mine, boundaries),
+  };
+}
+
 /**
  * "If the semester ended with only these assessments, where would I stand?"
  * `peerRows` are anonymous raw-mark rows (aligned with `codes`) of students who entered ALL of `codes`,
  * and must include the caller's own row. Nothing here can identify a peer.
+ *
+ * `silent` (optional) says how many students are in the class and what share of those who did NOT submit are far
+ * below average. The statistics, percentile and grade boundaries are then computed over the submitters plus a
+ * synthetic stand-in for the silent students (see silent.ts). The minPeers privacy threshold always applies to the
+ * real submitters, never to the synthetic ones.
  */
 export function computeStanding(opts: {
   cfg: CourseConfig; codes: string[]; own: Marks; peerRows: number[][];
   mode: "relative" | "absolute"; absoluteCutoffs?: AbsoluteBoundaries["cutoffs"]; minPeers: number;
+  silent?: SilentSpec;
 }): StandingResult | StandingWithheld {
   const { cfg, codes, own, peerRows, mode, minPeers } = opts;
   if (codes.length === 0) return { available: false, reason: "no_marks", n: 0, minPeers };
@@ -53,14 +79,22 @@ export function computeStanding(opts: {
   const scores = peerRows.map((row) => scale(Object.fromEntries(codes.map((c, i) => [c, row[i]!]))));
   const mine = scale(own);
 
-  const mu = mean(scores), sd = popSd(scores);
-  const below = scores.filter((s) => s < mine - 1e-9).length, ties = scores.filter((s) => Math.abs(s - mine) <= 1e-9).length;
-  const boundaries = mode === "relative" ? relativeBoundaries(scores) : absoluteBoundaries(opts.absoluteCutoffs);
+  const base = summarise(scores, mine, mode, opts.absoluteCutoffs);
+  const model = opts.silent ? silentScores(scores, opts.silent, { min: 0, max: 100 }) : undefined;
+  const adj = model && model.synthetic.length > 0 ? summarise([...scores, ...model.synthetic], mine, mode, opts.absoluteCutoffs) : base;
+  const silent: SilentSummary | undefined = model && {
+    classSize: model.classSize, lowShare: model.lowShare, silentCount: model.silentCount,
+    lowCount: model.lowCount, typicalCount: model.typicalCount,
+  };
+
   return {
-    available: true, codes, coveredWeight: covered, n: scores.length, yourScaled: mine, mean: mu, sd,
-    zScore: sd > 1e-9 ? (mine - mu) / sd : null,
-    percentile: Math.round(((below + ties / 2) / scores.length) * 100),
-    estimatedGrade: gradeFor(mine, boundaries), boundaries, confidence: confidenceFor(scores.length),
+    available: true, codes, coveredWeight: covered, n: scores.length, modelledN: scores.length + (model?.synthetic.length ?? 0),
+    yourScaled: mine, mean: adj.mu, sd: adj.sd, zScore: adj.zScore, percentile: adj.percentile,
+    estimatedGrade: adj.estimatedGrade, boundaries: adj.boundaries, confidence: confidenceFor(scores.length),
+    ...(silent && {
+      silent,
+      unadjusted: { mean: base.mu, sd: base.sd, percentile: base.percentile, estimatedGrade: base.estimatedGrade },
+    }),
   };
 }
 

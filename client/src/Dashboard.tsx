@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { componentAggregate, finalAggregate, type AssessmentSpec, type ComponentKind } from "@cohort/engine";
-import { api, ApiError, type Cohort, type Column, type Mark, type StandingResponse, type SimulationResponse, type TargetResponse } from "./api";
+import { api, ApiError, type Cohort, type Column, type Mark, type SilentAssumption, type StandingResponse, type SimulationResponse, type TargetResponse } from "./api";
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString();
 const LABEL: Record<ComponentKind, string> = { theory: "Theory", lab: "Lab" };
+
+/** Delays a fast-changing value (a dragged slider) so it doesn't fire a request per pixel. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
 
 export function Dashboard({ id, onBack }: { id: string; onBack: () => void }) {
   const [cohort, setCohort] = useState<Cohort | null>(null);
@@ -11,6 +18,30 @@ export function Dashboard({ id, onBack }: { id: string; onBack: () => void }) {
   const [what, setWhat] = useState<Record<string, number>>({});    // hypothetical raw marks, local only
   const [err, setErr] = useState("");
   const [st, setSt] = useState<StandingResponse | null>(null);
+
+  // Assumption about students who haven't submitted. Per user, remembered per class in this browser.
+  const [lowPct, setLowPct] = useState(0);              // 0..100, % of non-submitters who are far below average
+  const [classSize, setClassSize] = useState("");       // blank = number who joined
+  const [restoredFor, setRestoredFor] = useState("");
+  const storeKey = `v-analyse:silent:${id}`;
+  useEffect(() => {
+    let low = 0, size = "";
+    try {
+      const v = JSON.parse(localStorage.getItem(storeKey) ?? "null");
+      if (v && typeof v.lowPct === "number") low = Math.min(100, Math.max(0, Math.round(v.lowPct)));
+      if (v && typeof v.classSize === "string") size = v.classSize;
+    } catch { /* storage unavailable or corrupt: start from defaults */ }
+    setLowPct(low); setClassSize(size); setRestoredFor(storeKey);
+  }, [storeKey]);
+  useEffect(() => {
+    if (restoredFor !== storeKey) return;
+    try { localStorage.setItem(storeKey, JSON.stringify({ lowPct, classSize })); } catch { /* ignore */ }
+  }, [restoredFor, storeKey, lowPct, classSize]);
+
+  const sizeNum = classSize.trim() === "" ? undefined : Number(classSize);
+  const sizeBad = sizeNum !== undefined && (!Number.isInteger(sizeNum) || sizeNum < 1 || sizeNum > 1000);
+  const adjKey = useDebounced(lowPct > 0 && !sizeBad ? JSON.stringify({ lowShare: lowPct / 100, ...(sizeNum !== undefined && { classSize: sizeNum }) }) : "", 350);
+  const adj = useMemo<SilentAssumption | undefined>(() => (adjKey ? JSON.parse(adjKey) : undefined), [adjKey]);
 
   const load = useCallback(async () => {
     try {
@@ -21,8 +52,11 @@ export function Dashboard({ id, onBack }: { id: string; onBack: () => void }) {
     } catch (e) { setErr(e instanceof ApiError && e.status === 404 ? "Class not found." : (e as Error).message); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
-  const loadStanding = useCallback(() => { api.standing(id).then(setSt).catch(() => setSt(null)); }, [id]);
-  useEffect(() => { loadStanding(); }, [loadStanding, marks]);
+  useEffect(() => {
+    let live = true;
+    api.standing(id, adj).then((r) => { if (live) setSt(r); }).catch(() => { if (live) setSt(null); });
+    return () => { live = false; };
+  }, [id, adj, marks]);
 
   const cfg = useMemo(() => cohort && { assessments: cohort.assessments, componentWeights: cohort.componentWeights }, [cohort]);
   const submitted = useMemo(() => Object.fromEntries(Object.values(marks).map((m) => [m.code, m.rawMark])), [marks]);
@@ -67,9 +101,10 @@ export function Dashboard({ id, onBack }: { id: string; onBack: () => void }) {
           sub={hasWhat && calc ? `best case from here: ${fmt(calc.max)}` : "enter a what-if score below"} />
       </div>
 
+      <SilentCard st={st} gradingMode={cohort.gradingMode} lowPct={lowPct} onLowPct={setLowPct} classSize={classSize} onClassSize={setClassSize} sizeBad={sizeBad} />
       <StandingCard st={st} />
-      <TargetCard id={id} marks={marks} />
-      <SimulationCard id={id} marks={marks} />
+      <TargetCard id={id} marks={marks} adj={adj} />
+      <SimulationCard id={id} marks={marks} adj={adj} />
 
       {kinds.map((k) => {
         const specs = cohort.assessments.filter((a) => a.component === k);
@@ -96,7 +131,7 @@ export function Dashboard({ id, onBack }: { id: string; onBack: () => void }) {
 const ALL_GRADES = ["S", "A", "B", "C", "D", "E", "F"] as const;
 const SIMILARITY = [["Mixed — one bad test doesn't predict the next", 0.3], ["Moderate", 0.6], ["Consistent — strong students stay strong", 0.85]] as const;
 
-function SimulationCard({ id, marks }: { id: string; marks: Record<string, Mark> }) {
+function SimulationCard({ id, marks, adj }: { id: string; marks: Record<string, Mark>; adj?: SilentAssumption }) {
   const [rho, setRho] = useState(0.6);
   const [exp, setExp] = useState("");
   const [res, setRes] = useState<SimulationResponse | null>(null);
@@ -105,11 +140,11 @@ function SimulationCard({ id, marks }: { id: string; marks: Record<string, Mark>
   const [msg, setMsg] = useState("");
   const e = exp.trim() === "" ? undefined : Number(exp);
   const eBad = e !== undefined && (!Number.isFinite(e) || e < 0 || e > 100);
-  useEffect(() => { setStale(true); }, [marks]);
+  useEffect(() => { setStale(true); }, [marks, adj]);
 
   async function run() {
     setBusy(true); setMsg("");
-    try { setRes(await api.simulate(id, rho, e)); setStale(false); }
+    try { setRes(await api.simulate(id, rho, e, adj)); setStale(false); }
     catch (x) {
       setRes(null);
       const m = (x as Error).message;
@@ -134,7 +169,7 @@ function SimulationCard({ id, marks }: { id: string; marks: Record<string, Mark>
       {msg && <p className="muted small">{msg}</p>}
       {r && res && (
         <>
-          {stale && <p className="small error">Your marks changed since this ran. Run it again for current odds.</p>}
+          {stale && <p className="small error">Your marks or your non-submitter assumption changed since this ran. Run it again for current odds.</p>}
           <div className="bars">
             {ALL_GRADES.map((g) => (
               <div className="bar" key={g}>
@@ -153,7 +188,7 @@ function SimulationCard({ id, marks }: { id: string; marks: Record<string, Mark>
               <span key={g} style={{ marginRight: 12 }}><strong>{g}</strong> {r.cutoffs[g]!.p10 === r.cutoffs[g]!.p90 ? r.cutoffs[g]!.p50 : `${Math.round(r.cutoffs[g]!.p10)}–${Math.round(r.cutoffs[g]!.p90)}`}</span>))}
           </p>
           <p className="small muted" style={{ margin: "4px 0" }}>
-            {res.solo ? "Absolute grading, so cutoffs are fixed; remaining marks are assumed to resemble your record so far." : `Based on ${res.n} students (${res.confidence} confidence). Assessments modelled from: ${res.assumptions.remaining.map((x) => `${x.code} (${x.source})`).join(", ") || "none left"}.`}
+            {res.solo ? "Absolute grading, so cutoffs are fixed; remaining marks are assumed to resemble your record so far." : `Based on ${res.n} students${res.modelledN > res.n ? `, plus ${res.modelledN - res.n} modelled non-submitters` : ""} (${res.confidence} confidence). Assessments modelled from: ${res.assumptions.remaining.map((x) => `${x.code} (${x.source})`).join(", ") || "none left"}.`}
           </p>
           <p className="small muted" style={{ margin: 0 }}>{res.assumptions.text}</p>
         </>
@@ -165,7 +200,7 @@ function SimulationCard({ id, marks }: { id: string; marks: Record<string, Mark>
 const TARGETS = ["S", "A", "B", "C", "D", "E"] as const;
 const STATUS_TEXT = { achieved: "Already enough", possible: "Reachable", impossible: "Out of reach" } as const;
 
-function TargetCard({ id, marks }: { id: string; marks: Record<string, Mark> }) {
+function TargetCard({ id, marks, adj }: { id: string; marks: Record<string, Mark>; adj?: SilentAssumption }) {
   const [grade, setGrade] = useState<string>("A");
   const [manual, setManual] = useState("");
   const [res, setRes] = useState<TargetResponse | null>(null);
@@ -178,13 +213,13 @@ function TargetCard({ id, marks }: { id: string; marks: Record<string, Mark> }) 
     if (mBad) return;
     let live = true;
     setErr("");
-    api.target(id, grade, m).then((r) => { if (live) { setRes(r); setNeed(null); } }).catch(async (e) => {
+    api.target(id, grade, m, adj).then((r) => { if (live) { setRes(r); setNeed(null); } }).catch(async (e) => {
       if (!live) return;
       setRes(null);
       if (e instanceof ApiError && e.status === 409) setNeed({ message: e.message }); else setErr(e.message);
     });
     return () => { live = false; };
-  }, [id, grade, m, mBad, marks]);
+  }, [id, grade, m, mBad, marks, adj]);
 
   const p = res?.plan;
   return (
@@ -200,7 +235,7 @@ function TargetCard({ id, marks }: { id: string; marks: Record<string, Mark> }) 
       {res && p && (
         <>
           <div className="stats" style={{ margin: "8px 0" }}>
-            <Stat label={`Grade ${res.grade} cutoff`} value={String(res.cutoff)} sub={res.source === "class" ? `from your class (${res.basis?.n} students, ${res.basis?.confidence} confidence)` : res.source === "absolute" ? "fixed (absolute grading)" : "your override"} />
+            <Stat label={`Grade ${res.grade} cutoff`} value={String(res.cutoff)} sub={res.source === "class" ? `from your class (${res.basis?.n} students${res.basis?.modelledN ? `, adjusted to about ${res.basis.modelledN}` : ""}, ${res.basis?.confidence} confidence)` : res.source === "absolute" ? "fixed (absolute grading)" : "your override"} />
             <Stat label="Points still to earn" value={p.status === "achieved" ? "0" : fmt(p.needed)} sub={`of ${fmt(p.remainingMax)} still available · you have ${fmt(p.current)}`} />
             <Stat label={STATUS_TEXT[p.status]} accent={p.status === "possible"}
               value={p.status === "impossible" ? "–" : p.uniformPercent === null ? "–" : `${Math.round(p.uniformPercent)}%`}
@@ -221,6 +256,47 @@ function TargetCard({ id, marks }: { id: string; marks: Record<string, Mark> }) 
               {s.cutoffShift > 0 ? "+" : ""}{s.cutoffShift} → {s.status === "impossible" ? "out of reach" : s.status === "achieved" ? "already there" : `${Math.round(s.uniformPercent ?? 0)}% needed`}</span>)}</p>
           <p className="small muted" style={{ margin: 0 }}>{res.assumption}</p>
         </>
+      )}
+    </div>
+  );
+}
+
+function SilentCard({ st, gradingMode, lowPct, onLowPct, classSize, onClassSize, sizeBad }: {
+  st: StandingResponse | null; gradingMode: "relative" | "absolute"; lowPct: number; onLowPct: (v: number) => void;
+  classSize: string; onClassSize: (v: string) => void; sizeBad: boolean;
+}) {
+  const sil = st?.standing.available ? st.standing.silent : undefined;
+  return (
+    <div className="card block">
+      <h3>Students who haven't submitted <span className="small muted">your assumption, used for standing, targets and grade odds</span></h3>
+      <div className="row" style={{ margin: "8px 0", alignItems: "end" }}>
+        <label style={{ flex: "2 1 280px" }}>
+          Of those who haven't submitted, about <strong style={{ color: "var(--ink)" }}>{lowPct}%</strong> did significantly worse than average
+          <input type="range" min={0} max={100} step={5} value={lowPct} onChange={(e) => onLowPct(Number(e.target.value))}
+            style={{ padding: 0, border: "none", background: "transparent" }} />
+        </label>
+        <label style={{ flex: "0 1 200px" }}>Approx. class size
+          <input className={sizeBad ? "bad" : ""} value={classSize} inputMode="numeric" placeholder={st ? `${st.enrolled} (joined here)` : "optional"}
+            onChange={(e) => onClassSize(e.target.value)} /></label>
+      </div>
+      <p className="small muted" style={{ margin: "4px 0" }}>
+        0% means the missing students look like those who did submit (typical of an easier course). Higher means more of them are far below average, which happens in courses where weaker students stay quiet.
+        Enter the real class size if you know it; the site can only count students who have joined.
+      </p>
+      {sizeBad && <p className="small error" style={{ margin: "4px 0" }}>Class size must be a whole number between 1 and 1000.</p>}
+      {sil && sil.silentCount > 0 && (
+        <p className="small" style={{ margin: "4px 0" }}>
+          Class of about <strong>{sil.classSize}</strong>: <strong>{sil.silentCount}</strong> haven't submitted. You're assuming <strong>{sil.lowCount}</strong> of them
+          are well below average and {sil.typicalCount} are like everyone else.
+        </p>
+      )}
+      {sil && sil.silentCount === 0 && (
+        <p className="small error" style={{ margin: "4px 0" }}>
+          A class of {sil.classSize} is no bigger than the {st?.standing.available ? st.standing.n : "?"} students already compared, so there is nobody to adjust for. Enter the real class size above.
+        </p>
+      )}
+      {lowPct > 0 && gradingMode === "absolute" && (
+        <p className="small muted" style={{ margin: "4px 0" }}>This course uses absolute grading, so cutoffs are fixed; the assumption only changes your percentile and class averages.</p>
       )}
     </div>
   );
@@ -256,8 +332,14 @@ function StandingCard({ st }: { st: StandingResponse | null }) {
         {b.mode === "absolute" && <strong>S ≥ {b.cutoffs.S} · </strong>}
         {GRADES.map((g, i) => <span key={g}><strong>{g}</strong> ≥ {b.cutoffs[g]}{i < GRADES.length - 1 ? " · " : ""}</span>)}
       </p>
+      {s.silent && s.silent.silentCount > 0 && s.unadjusted && (
+        <p className="small" style={{ margin: "4px 0" }}>
+          <strong>Adjusted</strong> for {s.silent.silentCount} students who haven't submitted ({s.silent.lowCount} assumed well below average).
+          Without the adjustment: grade <strong>{s.unadjusted.estimatedGrade}</strong>, percentile <strong>{s.unadjusted.percentile}</strong>, class mean {fmt(s.unadjusted.mean)}.
+        </p>
+      )}
       <p className="small muted" style={{ margin: "4px 0" }}>
-        Compared with {s.n} students ({s.confidence} confidence; {st.enrolled} joined in total). {st.notice}
+        Compared with {s.n} students{s.modelledN > s.n ? ` (plus ${s.modelledN - s.n} modelled)` : ""} ({s.confidence} confidence; {st.enrolled} joined in total). {st.notice}
       </p>
     </div>
   );
