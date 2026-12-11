@@ -32,7 +32,8 @@ const MarkBody = z.object({ rawMark: z.number().finite() });
 /** What a student may see about a cohort: its configuration and a headcount, never anyone else's data. */
 const publicCohort = (c: CohortRecord) => ({
   id: c.id, courseCode: c.courseCode, courseTitle: c.courseTitle, facultyName: c.facultyName, slot: c.slot,
-  semester: c.semester, gradingMode: c.gradingMode, componentWeights: c.componentWeights, assessments: c.assessments,
+  semester: c.semester, ...(c.courseType ? { courseType: c.courseType } : {}),
+  gradingMode: c.gradingMode, componentWeights: c.componentWeights, assessments: c.assessments,
 });
 
 export function makeCohortRouter(requireAuth: RequestHandler, data: DataStore) {

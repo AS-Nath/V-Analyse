@@ -3,7 +3,8 @@ import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 import type { Config } from "../config.ts";
 import { checkClaims, type GoogleClaims } from "./claims.ts";
-import { SESSION_COOKIE, cookieOptions, signSession } from "./session.ts";
+import { SESSION_COOKIE, cookieOptions, signExtensionToken, signSession } from "./session.ts";
+import { isAllowedDomainEmail } from "./middleware.ts";
 import type { UserStore } from "./store.ts";
 
 /** Verifies signature, issuer, audience and expiry of a Google ID token; returns its claims. */
@@ -52,6 +53,15 @@ export function createAuthRouter(deps: {
   r.get("/me", requireAuth, (req, res) => {
     const u = req.user!;
     res.json({ user: { id: u.id, email: u.email, name: u.name, picture: u.picture, role: u.role } });
+  });
+
+  r.post("/extension-token", requireAuth, (req, res) => {
+    const u = req.user!;
+    if (!isAllowedDomainEmail(u.email, cfg)) {
+      return res.status(403).json({ error: "Please sign in with your VIT student account." });
+    }
+    const token = signExtensionToken(u.id, u.email, cfg);
+    res.json({ token, expiresInDays: 30, email: u.email });
   });
 
   r.post("/logout", (_req, res) => {
