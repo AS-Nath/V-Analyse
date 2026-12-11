@@ -32,6 +32,7 @@
     var raw = globalThis.VAnalyseParser.parseVtopMarks(document);
     // Strict allow-list: zero student name, registration number, or account identifiers ever leave the page.
     return {
+      parserVersion: raw.parserVersion || 1,
       semester: raw.semester ? String(raw.semester).trim() : null,
       courses: Array.isArray(raw.courses) ? raw.courses.map(sanitizeCourse) : [],
     };

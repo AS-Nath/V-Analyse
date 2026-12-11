@@ -300,6 +300,133 @@ describe("extension parser.js", () => {
       expect(JSON.stringify(parsed)).not.toContain("25BIT0374");
     }
   });
+
+  it("ignores VTOP Home and Attendance tables and returns 0 courses", () => {
+    const homeAndAttendanceHtml = `<!DOCTYPE html>
+    <html>
+      <body>
+        <div class="card">
+          <h5>CURRENT SEMESTER COURSE REGISTRATION DETAILS</h5>
+          <span>WINSEM2026-27</span>
+          <table class="customTable">
+            <thead>
+              <tr class="tableHeader">
+                <th>#</th>
+                <th>Code - Course Name</th>
+                <th>Type</th>
+                <th>Attendance</th>
+                <th>Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="tableContent">
+                <td>1</td>
+                <td>BACSE108 - Mathematical Foundations of Quantum Technologies</td>
+                <td>TH</td>
+                <td>100.0</td>
+                <td>Excellent - Keep going</td>
+              </tr>
+              <tr class="tableContent">
+                <td>2</td>
+                <td>BAITE202 - Database Information Systems</td>
+                <td>ELA</td>
+                <td>100.0</td>
+                <td>Excellent - Keep going</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <table class="customTable">
+            <thead>
+              <tr>
+                <th>Sl.No.</th>
+                <th>Course Code</th>
+                <th>Course Type</th>
+                <th>Faculty</th>
+                <th>Slot</th>
+                <th>Attended</th>
+                <th>Total Classes</th>
+                <th>Percentage</th>
+                <th>Debar</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td>BAITE301</td>
+                <td>ETH</td>
+                <td>Dr. Test</td>
+                <td>A1+TA1</td>
+                <td>24</td>
+                <td>30</td>
+                <td>80%</td>
+                <td>Permitted</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </body>
+    </html>`;
+
+    const dom = new JSDOM(homeAndAttendanceHtml);
+    const parsed = parser.parseVtopMarks(dom.window.document);
+    expect(parsed.courses).toEqual([]);
+  });
+
+  it("rejects outer course rows whose nested table lacks Mark Title / Max. Mark / Weightage % / Scored Mark headers", () => {
+    const wrongNestedHtml = `<!DOCTYPE html>
+    <html>
+      <body>
+        <table class="customTable">
+          <thead>
+            <tr>
+              <th>Sl.No.</th>
+              <th>ClassNbr</th>
+              <th>Course Code</th>
+              <th>Course Title</th>
+              <th>Course Type</th>
+              <th>Faculty</th>
+              <th>Slot</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>VL2025260500999</td>
+              <td>BAITE301</td>
+              <td>Machine Learning</td>
+              <td>Embedded Theory</td>
+              <td>Dr. X</td>
+              <td>A1+TA1</td>
+            </tr>
+            <tr>
+              <td colspan="7">
+                <table class="customTable-level1">
+                  <thead>
+                    <tr>
+                      <th>Sl.No.</th>
+                      <th>Date</th>
+                      <th>Attended</th>
+                      <th>Total Classes</th>
+                      <th>Percentage</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>1</td><td>11-Dec-2026</td><td>1</td><td>1</td><td>100</td></tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </body>
+    </html>`;
+
+    const dom = new JSDOM(wrongNestedHtml);
+    const parsed = parser.parseVtopMarks(dom.window.document);
+    expect(parsed.courses).toEqual([]);
+  });
 });
 
 describe("extension sync API + idempotent upsert", () => {
@@ -450,5 +577,87 @@ describe("extension sync API + idempotent upsert", () => {
     expect(standing.body.standing.available).toBe(true);
     expect(standing.body.standing.n).toBe(2);
     expect(standing.body.standing.yourScaled).toBeGreaterThan(standing.body.standing.mean);
+  });
+
+  it("allows a non-admin @vitstudent.ac.in student (not in ADMIN_EMAILS) to generate a token and sync marks into a brand-new cohort", async () => {
+    const adminOnlyCfg = loadConfig({
+      GOOGLE_CLIENT_ID: "cid",
+      SESSION_SECRET: "x".repeat(40),
+      ALLOWED_EMAIL_DOMAINS: "vitstudent.ac.in",
+      ADMIN_EMAILS: "boss@vitstudent.ac.in",
+      CLIENT_ORIGINS: ORIGIN,
+      MIN_PEERS: "2",
+    } as any);
+
+    const localUsers = new Map<string, UserRecord>();
+    const localStore: UserStore = {
+      async upsertGoogleUser(p) {
+        const rec: UserRecord = {
+          id: localUsers.get(p.sub)?.id ?? "9".padStart(24, "0"),
+          email: p.email,
+          name: p.name,
+          picture: p.picture,
+          role: p.role,
+        };
+        localUsers.set(p.sub, rec);
+        return rec;
+      },
+      async findById(id) {
+        return [...localUsers.values()].find((u) => u.id === id) ?? null;
+      },
+    };
+    const localData = memData();
+    const localApp = createApp({
+      cfg: adminOnlyCfg,
+      store: localStore,
+      data: localData,
+      verify: async () => ({
+        sub: "non-admin-sub",
+        email: "nonadmin.student2025@vitstudent.ac.in",
+        email_verified: true,
+        hd: "vitstudent.ac.in",
+        name: "Regular Student",
+      }),
+    });
+
+    const agent = request.agent(localApp);
+    const signIn = await agent
+      .post("/api/auth/google")
+      .set("Origin", ORIGIN)
+      .send({ credential: "t".repeat(30) });
+    expect(signIn.status).toBe(200);
+    expect(signIn.body.user.role).toBe("student");
+
+    // Non-admin student cannot hit admin route, confirming they are not admin
+    const adminRes = await agent.post("/api/admin/cohorts").set("Origin", ORIGIN).send({
+      courseCode: "BCSE101E", facultyName: "Dr. Rao", slot: "A1", semester: "Winter 2025-26", courseType: "theory",
+    });
+    expect(adminRes.status).toBe(403);
+
+    // Non-admin student CAN generate an extension sync token
+    const tokRes = await agent.post("/api/auth/extension-token").set("Origin", ORIGIN).send({});
+    expect(tokRes.status).toBe(200);
+    const token = tokRes.body.token as string;
+    expect(typeof token).toBe("string");
+
+    // Non-admin student CAN sync marks into a brand-new cohort
+    const dom = new JSDOM(WINTER_DOM_HTML);
+    const payload = parser.parseVtopMarks(dom.window.document);
+    const syncRes = await request(localApp)
+      .post("/api/extension/sync-marks")
+      .set("Origin", EXT_ORIGIN)
+      .set("Authorization", `Bearer ${token}`)
+      .send(payload);
+    expect(syncRes.status).toBe(200);
+    expect(syncRes.body.summary).toMatchObject({
+      coursesSynced: 2,
+      marksCreated: 4,
+      marksUpdated: 0,
+      marksUnchanged: 0,
+    });
+
+    const mine = await agent.get("/api/cohorts/mine");
+    expect(mine.status).toBe(200);
+    expect(mine.body.cohorts).toHaveLength(2);
   });
 });

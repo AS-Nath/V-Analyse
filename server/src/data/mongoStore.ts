@@ -59,6 +59,7 @@ export const mongoDataStore: DataStore = {
       if (created !== "duplicate") return created;
       const raced = await Cohort.findOne(key).lean();
       if (raced) return toCohort(raced, fac.name);
+      throw new Error("cohort upsert conflict");
     }
     const existingSpecs = existing!.assessments.map((a: any) => ({
       code: String(a.code), component: a.component, maxMark: Number(a.maxMark), weight: Number(a.weight),
