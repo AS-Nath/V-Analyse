@@ -284,3 +284,16 @@ describe("POST /simulate", () => {
     expect((await sim(as(ap, 3), c)).status).toBe(403);
   });
 });
+
+describe("my classes", () => {
+  it("lists only the caller's own enrolments, with their own mark count", async () => {
+    const c = await makeCohort();
+    await a.post(`/api/cohorts/${c}/enroll`); await a.put(`/api/cohorts/${c}/marks/CAT1`, { rawMark: 40 });
+    const mine = await a.get("/api/cohorts/mine");
+    expect(mine.status).toBe(200);
+    expect(mine.body.cohorts).toHaveLength(1);
+    expect(mine.body.cohorts[0]).toMatchObject({ id: c, courseCode: "BCSE101E", marksEntered: 1 });
+    expect((await b.get("/api/cohorts/mine")).body.cohorts).toEqual([]);
+    expect((await request(app).get("/api/cohorts/mine")).status).toBe(401);
+  });
+});

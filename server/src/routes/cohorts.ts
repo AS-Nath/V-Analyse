@@ -60,6 +60,12 @@ export function makeCohortRouter(requireAuth: RequestHandler, data: DataStore) {
     res.json({ cohorts: (await data.listCohorts(f.data, 50)).map(publicCohort) });
   });
 
+  // Declared before /cohorts/:cohortId so "mine" is not read as an id. Own enrolments and own mark counts only.
+  r.get("/cohorts/mine", requireAuth, async (req, res) => {
+    const rows = await data.listEnrolled(req.userId!);
+    res.json({ cohorts: await Promise.all(rows.map(async (c) => ({ ...publicCohort(c), marksEntered: (await data.listOwnMarks(c.id, req.userId!)).length }))) });
+  });
+
   r.get("/cohorts/:cohortId", requireAuth, async (req, res) => {
     const c = await data.getCohort(String(req.params.cohortId));
     if (!c) return res.status(404).json({ error: "not found" });

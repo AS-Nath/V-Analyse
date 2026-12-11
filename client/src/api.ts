@@ -6,6 +6,7 @@ export interface Cohort {
   gradingMode: "relative" | "absolute";
   componentWeights: Partial<Record<ComponentKind, number>>; assessments: AssessmentSpec[];
 }
+export interface MyCohort extends Cohort { marksEntered: number }
 export interface Mark { code: string; rawMark: number; revisionCount: number }
 
 /** Your assumption about students who haven't submitted: lowShare is 0..1; classSize defaults server-side to the number who joined. */
@@ -68,6 +69,7 @@ export const api = {
   logout: () => call<unknown>("POST", "/api/auth/logout"),
   search: (q: Record<string, string>) =>
     call<{ cohorts: Cohort[] }>("GET", "/api/cohorts?" + new URLSearchParams(Object.entries(q).filter(([, v]) => v))),
+  mine: () => call<{ cohorts: MyCohort[] }>("GET", "/api/cohorts/mine"),
   cohort: (id: string) => call<{ cohort: Cohort; enrolled: boolean }>("GET", `/api/cohorts/${id}`),
   enroll: (id: string) => call<unknown>("POST", `/api/cohorts/${id}/enroll`),
   marks: (id: string) => call<{ marks: Mark[] }>("GET", `/api/cohorts/${id}/marks`),
@@ -78,7 +80,7 @@ export const api = {
   target: (id: string, grade: string, cutoff?: number, silent?: SilentAssumption) =>
     call<TargetResponse>("POST", `/api/cohorts/${id}/target`, { grade, ...(cutoff !== undefined && { cutoff }), ...silentFields(silent) }),
   simulate: (id: string, rho: number, myExpectedPercent?: number, silent?: SilentAssumption) =>
-    call<SimulationResponse>("POST", `/api/cohorts/${id}/simulate`, { rho, ...(myExpectedPercent !== undefined && { myExpectedPercent }), ...silentFields(silent) }),
+    call<SimulationResponse>("POST", `/api/cohorts/${id}/simulate`, { rho, runs: 5000, ...(myExpectedPercent !== undefined && { myExpectedPercent }), ...silentFields(silent) }),
   createClass: (c: NewClass) => call<{ cohort: Cohort }>("POST", "/api/admin/cohorts", c),
   saveMark: (id: string, code: string, rawMark: number) =>
     call<{ mark: Mark; outcome: string }>("PUT", `/api/cohorts/${id}/marks/${code}`, { rawMark }),

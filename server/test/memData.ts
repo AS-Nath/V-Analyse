@@ -22,6 +22,7 @@ export function memData(): DataStore & { rawMarks: Map<string, any> } {
     },
     async getCohort(id) { return cohorts.get(id) ?? null; },
     async enroll(c, u) { enrollments.add(key(c, u)); },
+    async listEnrolled(u) { return [...cohorts.values()].filter((c) => enrollments.has(key(c.id, u))); },
     async isEnrolled(c, u) { return enrollments.has(key(c, u)); },
     async enrollmentCount(c) { return [...enrollments].filter((e) => e.startsWith(c + "|")).length; },
     async listOwnMarks(c, u) {

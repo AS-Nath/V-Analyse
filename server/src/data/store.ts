@@ -35,6 +35,8 @@ export interface DataStore {
   getCohort(id: string): Promise<CohortRecord | null>;
   enroll(cohortId: string, userId: string): Promise<void>;          // idempotent
   isEnrolled(cohortId: string, userId: string): Promise<boolean>;
+  /** Cohorts this user has joined (their own list only). */
+  listEnrolled(userId: string): Promise<CohortRecord[]>;
   enrollmentCount(cohortId: string): Promise<number>;
   listOwnMarks(cohortId: string, userId: string): Promise<MarkRecord[]>;
   /** Upsert with audit trail: a changed value pushes the previous value onto revisions. */

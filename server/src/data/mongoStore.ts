@@ -64,6 +64,10 @@ export const mongoDataStore: DataStore = {
     try { await Enrollment.updateOne({ cohortId, userId }, { $setOnInsert: { cohortId, userId } }, { upsert: true }); }
     catch (e) { if (!isDup(e)) throw e; }          // concurrent double-click
   },
+  async listEnrolled(userId) {
+    const ids = (await Enrollment.find({ userId }).select("cohortId").lean()).map((e) => e.cohortId);
+    return withFaculty(await Cohort.find({ _id: { $in: ids } }).sort({ courseCode: 1, slot: 1 }).lean());
+  },
   async isEnrolled(cohortId, userId) { return !!(await Enrollment.exists({ cohortId, userId })); },
   enrollmentCount(cohortId) { return Enrollment.countDocuments({ cohortId }); },
 
