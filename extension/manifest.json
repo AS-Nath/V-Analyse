@@ -3,7 +3,7 @@
   "name": "V-Analyse Marks Sync",
   "version": "1.0.0",
   "description": "Extract VTOP course marks locally without personal identifiers and sync them to V-Analyse.",
-  "permissions": ["activeTab", "storage"],
+  "permissions": ["activeTab", "storage", "scripting"],
   "host_permissions": [
     "https://*.vit.ac.in/*",
     "http://localhost:4000/*",
