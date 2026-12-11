@@ -42,17 +42,30 @@
     syncBtn.disabled = !(hasCourses && hasToken);
   }
 
+  function isValidMarksCourse(course) {
+    return Boolean(
+      course &&
+      course.courseCode &&
+      course.classNbr &&
+      course.slot &&
+      course.faculty &&
+      Array.isArray(course.assessments) &&
+      course.assessments.length > 0
+    );
+  }
+
   function renderCourses(payload) {
     courseListEl.textContent = "";
 
-    const courses = payload && Array.isArray(payload.courses) ? payload.courses : [];
-    semesterPill.textContent = payload && payload.semester ? payload.semester : "Semester unknown";
+    const rawCourses = payload && Array.isArray(payload.courses) ? payload.courses : [];
+    const courses = rawCourses.filter(isValidMarksCourse);
+    semesterPill.textContent = courses.length > 0 && payload && payload.semester ? payload.semester : "Not on Marks";
     courseCountEl.textContent = `${courses.length} course${courses.length === 1 ? "" : "s"}`;
 
     if (courses.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty-state";
-      empty.textContent = "No VTOP marks table detected on this tab. Open VTOP → Examination → Marks, select a semester, then click Re-scan Page.";
+      empty.textContent = "Open VTOP → Examinations → Marks and select a semester to sync.";
       courseListEl.appendChild(empty);
       updateSyncEnabled();
       return;
@@ -163,8 +176,16 @@
         return;
       }
 
-      currentPayload = response.data;
+      const raw = response.data || {};
+      const validCourses = Array.isArray(raw.courses) ? raw.courses.filter(isValidMarksCourse) : [];
+      currentPayload = {
+        semester: validCourses.length > 0 ? raw.semester : null,
+        courses: validCourses,
+      };
       renderCourses(currentPayload);
+      if (raw.parserVersion !== 2) {
+        showStatus("info", "Extension updated — refresh this VTOP tab once to load the latest scanner.");
+      }
     } catch (_err) {
       currentPayload = null;
       renderCourses(null);

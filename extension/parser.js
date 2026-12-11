@@ -88,34 +88,45 @@
     return cells;
   }
 
-  function buildColumnMap(headerRow, specs, fallback) {
-    var map = {};
-    if (headerRow) {
-      var cells = getDirectCells(headerRow);
-      for (var i = 0; i < cells.length; i++) {
-        var label = cleanText(cells[i].textContent).toLowerCase();
-        for (var key in specs) {
-          if (Object.prototype.hasOwnProperty.call(specs, key) && map[key] === undefined) {
-            if (specs[key].test(label)) {
-              map[key] = i;
-            }
+  function hasHeaderMatch(headerRow, specs, requiredKeys) {
+    if (!headerRow) return false;
+    var cells = getDirectCells(headerRow);
+    var found = {};
+    for (var i = 0; i < cells.length; i++) {
+      var label = cleanText(cells[i].textContent).toLowerCase();
+      for (var key in specs) {
+        if (Object.prototype.hasOwnProperty.call(specs, key) && found[key] === undefined) {
+          if (specs[key].test(label)) {
+            found[key] = i;
           }
         }
       }
     }
-    var hasKnown = Object.keys(map).length >= 3;
-    if (!hasKnown) return fallback;
-    for (var fbKey in fallback) {
-      if (Object.prototype.hasOwnProperty.call(fallback, fbKey) && map[fbKey] === undefined) {
-        map[fbKey] = fallback[fbKey];
+    for (var r = 0; r < requiredKeys.length; r++) {
+      if (found[requiredKeys[r]] === undefined) return false;
+    }
+    return found;
+  }
+
+  var ATTENDANCE_HEADER_RE = /\b(attendance|attended|total\s*classes|percentage|debar)\b/i;
+
+  function tableHasAttendanceHeader(table) {
+    var rows = getDirectRows(table);
+    var limit = Math.min(rows.length, 3);
+    for (var i = 0; i < limit; i++) {
+      var cells = getDirectCells(rows[i]);
+      for (var j = 0; j < cells.length; j++) {
+        if (ATTENDANCE_HEADER_RE.test(cleanText(cells[j].textContent))) {
+          return true;
+        }
       }
     }
-    return map;
+    return false;
   }
 
   var OUTER_SPECS = {
     slNo: /^sl\.?\s*no/i,
-    classNbr: /class\s*nbr|class\s*no|class\s*number/i,
+    classNbr: /class\s*(?:nbr|no|number)/i,
     courseCode: /course\s*code/i,
     courseTitle: /course\s*title|course\s*name/i,
     courseType: /course\s*type/i,
@@ -125,37 +136,19 @@
     courseMode: /course\s*mode/i,
   };
 
-  var OUTER_FALLBACK = {
-    slNo: 0,
-    classNbr: 1,
-    courseCode: 2,
-    courseTitle: 3,
-    courseType: 4,
-    courseSystem: 5,
-    faculty: 6,
-    slot: 7,
-    courseMode: 8,
-  };
+  var OUTER_REQUIRED = ["classNbr", "courseCode", "courseType", "faculty", "slot"];
 
   var INNER_SPECS = {
     slNo: /^sl\.?\s*no/i,
-    title: /mark\s*title|assessment/i,
+    title: /mark\s*title/i,
     maxMark: /max\.?\s*mark/i,
-    weightagePct: /weightage\s*%|weight\s*%/i,
+    weightagePct: /weightage\s*%/i,
     status: /^status$/i,
-    scoredMark: /scored\s*mark|marks?\s*scored/i,
-    weightageMark: /weightage\s*mark|weighted\s*mark/i,
+    scoredMark: /scored\s*mark/i,
+    weightageMark: /weightage\s*mark/i,
   };
 
-  var INNER_FALLBACK = {
-    slNo: 0,
-    title: 1,
-    maxMark: 2,
-    weightagePct: 3,
-    status: 4,
-    scoredMark: 5,
-    weightageMark: 6,
-  };
+  var INNER_REQUIRED = ["title", "maxMark", "weightagePct", "scoredMark"];
 
   function isHeaderRow(tr) {
     if (!tr) return false;
@@ -167,23 +160,26 @@
   }
 
   function parseAssessmentTable(innerTable) {
+    if (!innerTable || tableHasAttendanceHeader(innerTable)) {
+      return { valid: false, assessments: [] };
+    }
     var rows = getDirectRows(innerTable);
-    if (rows.length === 0) return [];
+    if (rows.length === 0) return { valid: false, assessments: [] };
 
     var headerRow = null;
     var startIdx = 0;
-    if (isHeaderRow(rows[0])) {
-      headerRow = rows[0];
-      startIdx = 1;
-    } else {
-      var firstCells = getDirectCells(rows[0]).map(function (c) { return cleanText(c.textContent); });
-      if (firstCells.some(function (t) { return /mark\s*title/i.test(t); })) {
-        headerRow = rows[0];
-        startIdx = 1;
+    var cols = false;
+    for (var h = 0; h < Math.min(rows.length, 3); h++) {
+      var candidate = hasHeaderMatch(rows[h], INNER_SPECS, INNER_REQUIRED);
+      if (candidate) {
+        headerRow = rows[h];
+        startIdx = h + 1;
+        cols = candidate;
+        break;
       }
     }
+    if (!cols) return { valid: false, assessments: [] };
 
-    var cols = buildColumnMap(headerRow, INNER_SPECS, INNER_FALLBACK);
     var assessments = [];
 
     for (var i = startIdx; i < rows.length; i++) {
@@ -200,9 +196,9 @@
 
       var maxMark = parseNumber(cells[cols.maxMark] ? cells[cols.maxMark].textContent : "");
       var weightagePct = parseNumber(cells[cols.weightagePct] ? cells[cols.weightagePct].textContent : "");
-      var statusRaw = cleanText(cells[cols.status] ? cells[cols.status].textContent : "");
+      var statusRaw = cols.status !== undefined && cells[cols.status] ? cleanText(cells[cols.status].textContent) : "";
       var scoredRaw = cleanText(cells[cols.scoredMark] ? cells[cols.scoredMark].textContent : "");
-      var weightMarkRaw = cleanText(cells[cols.weightageMark] ? cells[cols.weightageMark].textContent : "");
+      var weightMarkRaw = cols.weightageMark !== undefined && cells[cols.weightageMark] ? cleanText(cells[cols.weightageMark].textContent) : "";
 
       var absent = isAbsentValue(statusRaw, scoredRaw);
       var scoredMark = absent ? null : parseNumber(scoredRaw);
@@ -222,7 +218,7 @@
         weightageMark: weightageMark,
       });
     }
-    return assessments;
+    return { valid: true, assessments: assessments };
   }
 
   function findNestedTable(courseRow, nextRow) {
@@ -238,20 +234,24 @@
   }
 
   function parseOuterTable(table) {
+    if (!table || tableHasAttendanceHeader(table)) return [];
     var rows = getDirectRows(table);
     if (rows.length === 0) return [];
 
     var headerRow = null;
     var startIdx = 0;
+    var cols = false;
     for (var h = 0; h < Math.min(rows.length, 3); h++) {
-      if (isHeaderRow(rows[h]) || getDirectCells(rows[h]).some(function (c) { return /course\s*code/i.test(cleanText(c.textContent)); })) {
+      var candidate = hasHeaderMatch(rows[h], OUTER_SPECS, OUTER_REQUIRED);
+      if (candidate) {
         headerRow = rows[h];
         startIdx = h + 1;
+        cols = candidate;
         break;
       }
     }
+    if (!cols) return [];
 
-    var cols = buildColumnMap(headerRow, OUTER_SPECS, OUTER_FALLBACK);
     var courses = [];
 
     for (var i = startIdx; i < rows.length; i++) {
@@ -268,17 +268,19 @@
       if (!courseCode || /course\s*code/i.test(courseCode)) continue;
 
       var classNbr = cleanText(directCells[cols.classNbr] ? directCells[cols.classNbr].textContent : "");
-      var courseTitle = cleanText(directCells[cols.courseTitle] ? directCells[cols.courseTitle].textContent : "");
+      var courseTitle = cols.courseTitle !== undefined && directCells[cols.courseTitle] ? cleanText(directCells[cols.courseTitle].textContent) : "";
       var courseType = normalizeCourseType(directCells[cols.courseType] ? directCells[cols.courseType].textContent : "");
       var faculty = cleanText(directCells[cols.faculty] ? directCells[cols.faculty].textContent : "");
       var slot = cleanText(directCells[cols.slot] ? directCells[cols.slot].textContent : "").toUpperCase();
 
       var nextTr = rows[i + 1] || null;
       var innerTable = findNestedTable(null, nextTr);
-      var assessments = innerTable ? parseAssessmentTable(innerTable) : [];
-      if (innerTable && nextTr) {
-        i += 1;
-      }
+      if (!innerTable) continue;
+
+      var parsedInner = parseAssessmentTable(innerTable);
+      if (!parsedInner.valid) continue;
+
+      i += 1;
 
       courses.push({
         classNbr: classNbr,
@@ -287,7 +289,7 @@
         courseType: courseType,
         faculty: faculty,
         slot: slot,
-        assessments: assessments,
+        assessments: parsedInner.assessments,
       });
     }
     return courses;
@@ -316,7 +318,8 @@
     }
 
     return {
-      semester: semester,
+      parserVersion: 2,
+      semester: courses.length > 0 ? semester : null,
       courses: courses,
     };
   }
