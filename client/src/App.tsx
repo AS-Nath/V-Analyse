@@ -28,7 +28,8 @@ export function App() {
   useEffect(() => { history.replaceState(null, "", cohortId ? `?c=${cohortId}&t=${tab}` : location.pathname); }, [cohortId, tab]);
 
   const refreshMine = useCallback(() => api.mine().then((r) => setMine(r.cohorts)).catch(() => setMine([])), []);
-  useEffect(() => { if (user && !cohortId) refreshMine(); }, [user, view, cohortId, refreshMine]);
+  // Keep the sidebar snapshot available even when a course is opened directly.
+  useEffect(() => { if (user) refreshMine(); }, [user, refreshMine]);
 
   const go = (v: View) => { setCohortId(null); setView(v); };
   const open = (id: string, t: Tab = "overview") => { setTab(t); setCohortId(id); };
@@ -47,7 +48,54 @@ export function App() {
           {nav("profile", "Profile")}
           {user.role === "admin" && <><div className="navlabel">ADMIN</div>{nav("directory", "Cohorts")}{nav("create", "Create Cohort")}</>}
         </nav>
-        <div className="sidenote"><b>Keep going!</b>Small updates make your predictions sharper.</div>
+        <div className="sidenote" aria-live="polite">
+          <div className="sidenote-heading">
+            <span className="sidenote-icon" aria-hidden="true">↗</span>
+            <div>
+              <b>Your progress</b>
+              <span className="sidenote-caption">A quick snapshot of your courses</span>
+            </div>
+          </div>
+          {mine === null ? (
+            <p className="sidenote-message">Loading your course activity…</p>
+          ) : mine.length === 0 ? (
+            <>
+              <p className="sidenote-message">You haven’t joined a course yet. Join a class to start tracking your marks and grade estimates.</p>
+              <button className="sidenote-action" onClick={() => go("find")}>Find a class <span aria-hidden="true">→</span></button>
+            </>
+          ) : (
+            <>
+              <div className="sidenote-stats">
+                <div><strong>{mine.reduce((sum, c) => sum + c.marksEntered, 0)}</strong><span>marks added</span></div>
+                <div><strong>{mine.reduce((sum, c) => sum + c.assessments.length, 0)}</strong><span>total assessments</span></div>
+              </div>
+              <div
+                className="sidenote-progress"
+                role="progressbar"
+                aria-label="Assessments with marks entered"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(
+                  100 * mine.reduce((sum, c) => sum + c.marksEntered, 0) /
+                  Math.max(1, mine.reduce((sum, c) => sum + c.assessments.length, 0))
+                )}
+              >
+                <span style={{
+                  width: `${Math.min(100, 100 * mine.reduce((sum, c) => sum + c.marksEntered, 0) /
+                    Math.max(1, mine.reduce((sum, c) => sum + c.assessments.length, 0)))}%`
+                }} />
+              </div>
+              {mine.reduce((sum, c) => sum + c.assessments.length - c.marksEntered, 0) > 0 ? (
+                <p className="sidenote-message">
+                  {mine.reduce((sum, c) => sum + c.assessments.length - c.marksEntered, 0)} assessment{mine.reduce((sum, c) => sum + c.assessments.length - c.marksEntered, 0) === 1 ? "" : "s"} still need marks.
+                </p>
+              ) : (
+                <p className="sidenote-message">All your assessment marks are up to date.</p>
+              )}
+              <button className="sidenote-action" onClick={() => go("courses")}>View my courses <span aria-hidden="true">→</span></button>
+            </>
+          )}
+        </div>
       </aside>
       <div className="mainCol">
         <header className="topbar">

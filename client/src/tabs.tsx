@@ -1,7 +1,8 @@
+
 import { useEffect, useState } from "react";
 import { targetFromCutoff } from "@cohort/engine";
 import { api, type Cohort, type Mark, type SilentAssumption, type SimulationResponse, type StandingResponse } from "./api";
-import { fmt, fmt1, GRADE_ACCENT } from "./ui";
+import { accent, fmt, fmt1, GRADE_ACCENT } from "./ui";
 import { useTarget } from "./Dashboard";
 
 type Common = { id: string; cohort: Cohort; marks: Record<string, Mark>; adj?: SilentAssumption; calc: { current: number; scenario: number; maxOpen: number }; enteredWeight: number; soFarPct: number | null; st: StandingResponse | null };
@@ -35,6 +36,18 @@ export function MarksTab({ cohort, marks, submitted, eff, onSave }: Common & { s
     catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
   }
   const kinds = [...new Set(cohort.assessments.map((a) => a.component))];
+
+  // Match the assessment-group calculation used in the Create Cohort preview.
+  const weightGroups: Record<string, number> = {};
+  for (const a of cohort.assessments) {
+    const group = /^CAT/.test(a.code) ? "CATs"
+      : /^I\d/.test(a.code) ? "Internals"
+      : a.code === "FAT" ? "FAT"
+      : "Labs";
+    weightGroups[group] = (weightGroups[group] ?? 0)
+      + a.weight * (cohort.componentWeights[a.component] ?? 0);
+  }
+
   return (
     <>
       <div className="tiles">
@@ -42,6 +55,25 @@ export function MarksTab({ cohort, marks, submitted, eff, onSave }: Common & { s
         <div className="tile t-lime"><div className="tl">Live weighted score</div><div className="tv">{fmt(liveScore)} / {fmt(liveWeight)}</div><div className="ts">Based only on entered marks</div></div>
         <div className="tile"><div className="tl">Saved marks</div><div className="tv">{Object.keys(submitted).length}</div><div className="ts">{dirtyOnes.length ? `${dirtyOnes.length} unsaved` : "Everything up to date"}</div></div>
       </div>
+
+      <section className="weight-breakdown" aria-label="Assessment weightage">
+        <div className="weight-breakdown-head">
+          <h3>Assessment weightage</h3>
+          <span className="small muted">Share of your final course marks</span>
+        </div>
+        <div className="weight-breakdown-list">
+          {Object.entries(weightGroups).map(([group, weight], i) => (
+            <div className={`weight-row acc-${accent(i)}`} key={group}>
+              <span className="weight-name">{group}</span>
+              <span className="weight-track" aria-hidden="true">
+                <i style={{ width: `${Math.max(0, Math.min(100, weight))}%` }} />
+              </span>
+              <b className="weight-value">{Math.round(weight)}%</b>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {kinds.map((k) => (
         <div key={k}>
           {kinds.length > 1 && <h3 style={{ margin: "8px 0 12px", textTransform: "capitalize" }}>{k} <span className="small muted">counts for {Math.round((cohort.componentWeights[k] ?? 0) * 100)}% of the final</span></h3>}

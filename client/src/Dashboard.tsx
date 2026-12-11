@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { finalAggregate, type ComponentKind } from "@cohort/engine";
 import { api, ApiError, type Cohort, type Mark, type SilentAssumption, type StandingResponse, type TargetResponse } from "./api";
-import { fmt, fmt1, ordinal, Tile, useDebounced } from "./ui";
+import { accent, fmt, fmt1, ordinal, Tile, useDebounced } from "./ui";
 import { GoalsTab, MarksTab, ResultsTab, WhatIfTab } from "./tabs";
 
 export type Tab = "overview" | "marks" | "goals" | "whatif" | "chances";
@@ -136,6 +136,16 @@ function Overview({ id, cohort, marks, adj, calc, enteredWeight, soFarPct, st, o
   const colOf = (code: string) => st?.columns.find((c) => c.code === code);
   const withheld = s && !s.available ? s : null;
 
+  // Match the assessment-group percentages shown in the admin Create Cohort preview.
+  const weightGroups: Record<string, number> = {};
+  for (const a of cohort.assessments) {
+    const group = /^CAT/.test(a.code) ? "CATs"
+      : /^I\d/.test(a.code) ? "Internals"
+      : a.code === "FAT" ? "FAT"
+      : "Labs";
+    weightGroups[group] = (weightGroups[group] ?? 0) + a.weight * (cohort.componentWeights[a.component] ?? 0);
+  }
+
   return (
     <>
       <div className="tiles">
@@ -146,12 +156,52 @@ function Overview({ id, cohort, marks, adj, calc, enteredWeight, soFarPct, st, o
         <Tile tone="blue" label="Class average" value={avail ? `${fmt1(avail.mean)}%` : "–"} sub={avail ? `${fmt1(Math.abs(avail.yourScaled - avail.mean))} points ${avail.yourScaled >= avail.mean ? "ahead" : "behind"}` : "Needs class data"} />
       </div>
 
+      <section className="weight-breakdown overview-weight-breakdown" aria-label="Assessment weightage">
+        <div className="weight-breakdown-head">
+          <h3>Assessment weightage</h3>
+          <span className="small muted">How your final course marks are distributed</span>
+        </div>
+        <div className="weight-breakdown-list">
+          {Object.entries(weightGroups).map(([group, weight], i) => (
+            <div className={`weight-row acc-${accent(i)}`} key={group}>
+              <span className="weight-name">{group}</span>
+              <span className="weight-track" aria-hidden="true">
+                <i style={{ width: `${Math.max(0, Math.min(100, weight))}%` }} />
+              </span>
+              <b className="weight-value">{Math.round(weight)}%</b>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <div className="split">
         <div className="card"><h3>Your marks vs. class</h3>
           {rows.length === 0 ? <p className="empty">Enter a mark on the My Marks tab to see this.</p> : <>
             <div className="legend"><span><i />You</span><span><i className="cls" />Class average</span></div>
-            <div className="vs">{rows.map((a) => { const c = colOf(a.code); const mine = (marks[a.code]!.rawMark / a.maxMark) * 100;
-              return <div className="g" key={a.code}><div className="bars2"><i style={{ height: `${Math.max(2, mine)}%` }} title={`You ${fmt1(mine)}%`} />{c?.available && <i className="cls" style={{ height: `${Math.max(2, c.classMeanPercent!)}%` }} title={`Class ${fmt1(c.classMeanPercent!)}%`} />}</div></div>; })}</div>
+            <div className="vs">
+              {rows.map((a) => {
+                const c = colOf(a.code);
+                const mine = (marks[a.code]!.rawMark / a.maxMark) * 100;
+
+                return (
+                  <div className="g" key={a.code}>
+                    <div className="bars2">
+                      <i
+                        style={{ height: `${Math.max(2, mine)}%` }}
+                        title={`You ${fmt1(mine)}%`}
+                      />
+                      {c?.available && (
+                        <i
+                          className="cls"
+                          style={{ height: `${Math.max(2, c.classMeanPercent!)}%` }}
+                          title={`Class ${fmt1(c.classMeanPercent!)}%`}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
             <div className="vsl">{rows.map((a) => <span key={a.code}>{a.code}</span>)}</div>
             {st && <p className="small muted" style={{ marginBottom: 0 }}>Class bars appear once enough classmates have entered that assessment. {st.notice}</p>}</>}
         </div>
