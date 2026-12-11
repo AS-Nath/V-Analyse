@@ -159,6 +159,23 @@
     updateSyncEnabled();
   }
 
+  async function ensureInjectedAndScrape(tabId) {
+    try {
+      const existing = await chrome.tabs.sendMessage(tabId, { type: "SCRAPE_VTOP_MARKS" });
+      if (existing && existing.ok && existing.data && existing.data.parserVersion === 2) {
+        return existing;
+      }
+    } catch (_err) {
+      // Content script is missing or orphaned (e.g. extension reloaded without refreshing tab)
+    }
+
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["parser.js", "content.js"],
+    });
+    return await chrome.tabs.sendMessage(tabId, { type: "SCRAPE_VTOP_MARKS" });
+  }
+
   async function scanActiveTab() {
     clearStatus();
     try {
@@ -168,7 +185,7 @@
         return;
       }
 
-      const response = await chrome.tabs.sendMessage(tab.id, { type: "SCRAPE_VTOP_MARKS" });
+      const response = await ensureInjectedAndScrape(tab.id);
       if (!response || !response.ok) {
         currentPayload = null;
         renderCourses(null);
@@ -183,13 +200,15 @@
         courses: validCourses,
       };
       renderCourses(currentPayload);
-      if (raw.parserVersion !== 2) {
-        showStatus("info", "Extension updated — refresh this VTOP tab once to load the latest scanner.");
-      }
-    } catch (_err) {
+    } catch (err) {
       currentPayload = null;
       renderCourses(null);
-      showStatus("info", "Open a VTOP Marks page (or local marks HTML file with file access enabled) and click Re-scan Page.");
+      const msg = err && err.message ? err.message : "";
+      if (msg && !/receiving end does not exist|cannot access/i.test(msg)) {
+        showStatus("error", msg);
+      } else {
+        showStatus("info", "Open a VTOP Marks page (or local marks HTML file with file access enabled) and click Re-scan Page.");
+      }
     }
   }
 

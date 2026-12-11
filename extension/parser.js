@@ -46,6 +46,16 @@
       }
     }
 
+    var allSelects = doc.querySelectorAll("select");
+    for (var s = 0; s < allSelects.length; s++) {
+      var sel = allSelects[s];
+      var selOpt = (sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null) || sel.querySelector("option[selected]");
+      var selText = selOpt ? cleanText(selOpt.textContent) : "";
+      if (/\b(?:Fall|Winter|Summer|Tri)[-\s]*(?:Semester|Sem)?\s*\d{4}/i.test(selText)) {
+        return selText;
+      }
+    }
+
     var candidates = doc.querySelectorAll("h1, h2, h3, h4, h5, label, span, div, p, caption, strong");
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];
@@ -112,8 +122,10 @@
 
   function tableHasAttendanceHeader(table) {
     var rows = getDirectRows(table);
-    var limit = Math.min(rows.length, 3);
+    var limit = Math.min(rows.length, 2);
     for (var i = 0; i < limit; i++) {
+      if (rows[i].querySelector("table")) continue;
+      if (i > 0 && !isHeaderRow(rows[i])) continue;
       var cells = getDirectCells(rows[i]);
       for (var j = 0; j < cells.length; j++) {
         if (ATTENDANCE_HEADER_RE.test(cleanText(cells[j].textContent))) {

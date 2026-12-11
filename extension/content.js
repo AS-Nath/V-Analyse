@@ -38,7 +38,8 @@
     };
   }
 
-  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
+  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage && !globalThis.__vAnalyseContentRegistered) {
+    globalThis.__vAnalyseContentRegistered = true;
     chrome.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
       if (!message || message.type !== "SCRAPE_VTOP_MARKS") return false;
       try {
