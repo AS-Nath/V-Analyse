@@ -7,7 +7,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const toCohort = (c: any, facultyName: string): CohortRecord => ({
   id: String(c._id), courseCode: c.courseCode, courseTitle: c.courseTitle, facultyName,
-  slot: c.slot, semester: c.semester, gradingMode: c.gradingMode,
+  slot: c.slot, semester: c.semester, ...(c.courseType ? { courseType: c.courseType } : {}), gradingMode: c.gradingMode,
   componentWeights: { ...(c.componentWeights?.theory != null && { theory: c.componentWeights.theory }),
                       ...(c.componentWeights?.lab != null && { lab: c.componentWeights.lab }) },
   assessments: c.assessments.map((a: any) => ({ code: a.code, component: a.component, maxMark: a.maxMark, weight: a.weight })),
@@ -40,6 +40,47 @@ export const mongoDataStore: DataStore = {
       if (isDup(e)) return "duplicate";
       throw e;
     }
+  },
+
+  async upsertSyncedCohort(c) {
+    const name = c.facultyName.trim();
+    let fac = await Faculty.findOne({ name: new RegExp(`^${esc(name)}$`, "i") });
+    if (!fac) fac = await Faculty.create({ name });
+    const key = {
+      courseCode: c.courseCode.toUpperCase(),
+      facultyId: fac._id,
+      slot: c.slot.toUpperCase(),
+      semester: c.semester,
+      courseType: c.courseType,
+    };
+    const existing = await Cohort.findOne(key);
+    if (!existing) {
+      const created = await mongoDataStore.createCohort(c);
+      if (created !== "duplicate") return created;
+      const raced = await Cohort.findOne(key).lean();
+      if (raced) return toCohort(raced, fac.name);
+    }
+    const existingSpecs = existing!.assessments.map((a: any) => ({
+      code: String(a.code), component: a.component, maxMark: Number(a.maxMark), weight: Number(a.weight),
+    }));
+    const byCode = new Map(existingSpecs.map((a) => [a.code, a]));
+    let changed = false;
+    for (const incoming of c.assessments) {
+      if (!byCode.has(incoming.code)) {
+        existingSpecs.push(incoming);
+        byCode.set(incoming.code, incoming);
+        changed = true;
+      }
+    }
+    if (c.courseTitle && !existing!.courseTitle) {
+      existing!.courseTitle = c.courseTitle;
+      changed = true;
+    }
+    if (changed) {
+      existing!.set("assessments", existingSpecs);
+      await existing!.save();
+    }
+    return toCohort(existing!.toObject(), fac.name);
   },
 
   async listCohorts(f, limit) {

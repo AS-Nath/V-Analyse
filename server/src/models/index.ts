@@ -26,6 +26,7 @@ const CohortSchema = new Schema({
   facultyId: { type: Schema.Types.ObjectId, ref: "Faculty", required: true },
   slot: { type: String, required: true, uppercase: true },
   semester: { type: String, required: true },            // e.g. "Winter 2026-27"
+  courseType: { type: String },                          // e.g. "Theory Only" | "Lab Only" | "Embedded Theory" | "Embedded Lab"
   gradingMode: { type: String, enum: ["relative", "absolute"], required: true },
   componentWeights: { theory: Number, lab: Number },     // fractions summing to 1
   assessments: { type: [AssessmentSchema], required: true },
@@ -35,7 +36,7 @@ const CohortSchema = new Schema({
   configVersion: { type: Number, default: 1 },
   configAudit: [{ at: Date, by: { type: Schema.Types.ObjectId, ref: "User" }, change: String }],
 }, { timestamps: true });
-CohortSchema.index({ courseCode: 1, facultyId: 1, slot: 1, semester: 1 }, { unique: true });
+CohortSchema.index({ courseCode: 1, facultyId: 1, slot: 1, semester: 1, courseType: 1 }, { unique: true });
 export const Cohort = model("Cohort", CohortSchema);
 
 export const Enrollment = model("Enrollment", (() => {

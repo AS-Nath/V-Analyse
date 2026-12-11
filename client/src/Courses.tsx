@@ -20,10 +20,59 @@ function CourseGrid({ mine, onOpen, onFind }: { mine: MyCohort[]; onOpen: (id: s
   return (
     <div className="cgrid">{mine.map((c, i) => (
       <button key={c.id} className={`course acc-${accent(i)}`} onClick={() => onOpen(c.id)}>
-        <div className="top"><div><span className="pill">{c.courseCode}</span><div className="name" style={{ marginTop: 10 }}>{c.courseTitle ?? c.courseCode}</div><div className="small muted">{c.facultyName} · {c.slot}</div></div>
+        <div className="top"><div><span className="pill">{c.courseCode}</span>{c.courseType && <span className="pill soft" style={{ marginLeft: 6 }}>{c.courseType}</span>}<div className="name" style={{ marginTop: 10 }}>{c.courseTitle ?? c.courseCode}</div><div className="small muted">{c.facultyName} · {c.slot}</div></div>
           <div className="gl">{grades[c.id] ?? "–"}<small>ESTIMATED NOW</small></div></div>
         <div><div className="small muted" style={{ marginBottom: 6 }}>Assessments {c.marksEntered}/{c.assessments.length}</div><div className="prog"><i style={{ width: `${(c.marksEntered / Math.max(1, c.assessments.length)) * 100}%` }} /></div></div>
       </button>))}</div>
+  );
+}
+
+function ExtensionSyncCard() {
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [token, setToken] = useState("");
+  const [err, setErr] = useState("");
+
+  async function copySyncToken() {
+    setBusy(true);
+    setErr("");
+    setCopied(false);
+    try {
+      const res = await api.extensionToken();
+      setToken(res.token);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(res.token);
+        setCopied(true);
+      }
+    } catch (e) {
+      setErr((e as Error).message || "Could not generate sync token.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card" style={{ display: "flex", gap: 16, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 320px" }}>
+        <span className="pill soft">✦ CHROME EXTENSION</span>
+        <h3 style={{ marginTop: 8 }}>Sync with Chrome Extension</h3>
+        <p className="small muted" style={{ margin: "6px 0 0" }}>
+          Import your VTOP marks in one click without sharing your name or registration number.
+        </p>
+        {copied && <p className="small" style={{ color: "#275900", fontWeight: 600, margin: "8px 0 0" }}>Sync token copied to clipboard! Paste it into the V-Analyse extension popup.</p>}
+        {token && !copied && (
+          <div style={{ marginTop: 8 }}>
+            <input readOnly value={token} aria-label="Sync token" onFocus={(e) => e.currentTarget.select()} />
+          </div>
+        )}
+        {err && <p className="small error" style={{ margin: "8px 0 0" }}>{err}</p>}
+      </div>
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <button type="button" onClick={copySyncToken} disabled={busy}>
+          {busy ? "Generating…" : copied ? "✓ Copied Sync Token" : "Copy Sync Token"}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -45,6 +94,7 @@ export function Home({ user, mine, onOpen, onFind }: { user: User; mine: MyCohor
         <Tile tone="orange" label="Assessments added" value={mine ? `${entered} / ${total}` : "–"} sub={`${total - entered} marks still missing`} />
         <Tile tone="lime" label="Courses with an estimate" value={mine ? `${Object.values(grades).filter(Boolean).length} / ${mine.length}` : "–"} sub="Needs enough classmates" />
       </div>
+      <ExtensionSyncCard />
       <div className="pagehead"><h2>My Courses</h2><p>Let’s see where you stand.</p></div>
       {mine ? <CourseGrid mine={mine} onOpen={onOpen} onFind={onFind} /> : <p className="muted">Loading…</p>}
     </>

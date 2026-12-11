@@ -2,7 +2,7 @@ import type { AssessmentSpec, ComponentKind } from "@cohort/engine";
 
 export interface User { id: string; email: string; name: string; picture?: string; role: "student" | "admin" }
 export interface Cohort {
-  id: string; courseCode: string; courseTitle?: string; facultyName: string; slot: string; semester: string;
+  id: string; courseCode: string; courseTitle?: string; facultyName: string; slot: string; semester: string; courseType?: string;
   gradingMode: "relative" | "absolute";
   componentWeights: Partial<Record<ComponentKind, number>>; assessments: AssessmentSpec[];
 }
@@ -66,6 +66,7 @@ const silentFields = (s?: SilentAssumption) => (s && s.lowShare > 0 ? { lowShare
 export const api = {
   me: () => call<{ user: User }>("GET", "/api/auth/me"),
   google: (credential: string) => call<{ user: User }>("POST", "/api/auth/google", { credential }),
+  extensionToken: () => call<{ token: string; expiresInDays: number; email: string }>("POST", "/api/auth/extension-token"),
   logout: () => call<unknown>("POST", "/api/auth/logout"),
   search: (q: Record<string, string>) =>
     call<{ cohorts: Cohort[] }>("GET", "/api/cohorts?" + new URLSearchParams(Object.entries(q).filter(([, v]) => v))),

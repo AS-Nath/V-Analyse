@@ -7,6 +7,7 @@ export interface CohortRecord {
   facultyName: string;
   slot: string;
   semester: string;
+  courseType?: string;
   gradingMode: "relative" | "absolute";
   componentWeights: Partial<Record<ComponentKind, number>>;
   assessments: AssessmentSpec[];
@@ -31,6 +32,7 @@ export interface CohortFilter { courseCode?: string; slot?: string; semester?: s
  */
 export interface DataStore {
   createCohort(c: NewCohort): Promise<CohortRecord | "duplicate">;
+  upsertSyncedCohort?(c: NewCohort): Promise<CohortRecord>;
   listCohorts(f: CohortFilter, limit: number): Promise<CohortRecord[]>;
   getCohort(id: string): Promise<CohortRecord | null>;
   enroll(cohortId: string, userId: string): Promise<void>;          // idempotent

@@ -106,7 +106,7 @@ export function Dashboard({ id, tab, onTab, onBack }: { id: string; tab: Tab; on
     <>
       <div className="pagehead"><button className="link small" onClick={onBack}>← My Courses</button>
         <h1 style={{ marginTop: 6 }}>{HEAD[tab]}</h1>
-        <p>{cohort.courseCode}{cohort.courseTitle && ` · ${cohort.courseTitle}`} · {cohort.facultyName} · {cohort.slot} · {cohort.gradingMode} grading{SUB[tab] && <><br />{SUB[tab]}</>}</p></div>
+        <p>{cohort.courseCode}{cohort.courseTitle && ` · ${cohort.courseTitle}`}{cohort.courseType && ` · ${cohort.courseType}`} · {cohort.facultyName} · {cohort.slot} · {cohort.gradingMode} grading{SUB[tab] && <><br />{SUB[tab]}</>}</p></div>
       <div className="tabs">{TAB_LABEL.map(([t, l]) => <button key={t} className={tab === t ? "on" : ""} onClick={() => onTab(t)}>{l}</button>)}</div>
 
       {tab === "overview" && <Overview {...shared} onGoals={(g) => { setGoal(g); onTab("goals"); }}

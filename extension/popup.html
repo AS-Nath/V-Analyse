@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V-Analyse Marks Sync</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <span class="logo-mark" aria-hidden="true">V</span>
+      <div>
+        <h1>V-Analyse Sync</h1>
+        <p class="subtitle">Privacy-first VTOP marks import</p>
+      </div>
+    </div>
+    <span id="semester-pill" class="pill pill-soft">Scanning…</span>
+  </header>
+
+  <main class="main">
+    <section class="card token-card">
+      <label class="field-label" for="sync-token">
+        Sync Token
+        <a class="inline-link" href="http://localhost:5173" target="_blank" rel="noreferrer">Get token ↗</a>
+      </label>
+      <div class="token-row">
+        <input id="sync-token" type="password" placeholder="Paste token from V-Analyse dashboard" autocomplete="off" spellcheck="false">
+        <button id="toggle-token" type="button" class="btn-icon" aria-label="Show token">Show</button>
+      </div>
+      <p id="token-hint" class="hint">Saved locally in Chrome extension storage.</p>
+    </section>
+
+    <section class="actions">
+      <button id="rescan-btn" type="button" class="btn btn-secondary">Re-scan Page</button>
+      <button id="sync-btn" type="button" class="btn btn-primary" disabled>Sync to V-Analyse</button>
+    </section>
+
+    <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+    <section id="preview-section" class="preview-section">
+      <div class="section-head">
+        <h2>Detected Courses</h2>
+        <span id="course-count" class="count-chip">0 courses</span>
+      </div>
+      <div id="course-list" class="course-list">
+        <p class="empty-state">Open your VTOP Marks page and click Re-scan Page.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>No name or registration number ever leaves VTOP.</span>
+  </footer>
+
+  <script src="popup.js" defer></script>
+</body>
+</html>

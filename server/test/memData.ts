@@ -10,10 +10,33 @@ export function memData(): DataStore & { rawMarks: Map<string, any> } {
   return {
     rawMarks: marks,
     async createCohort(c) {
-      const dup = [...cohorts.values()].some((x) => x.courseCode === c.courseCode && x.facultyName.toLowerCase() === c.facultyName.toLowerCase() && x.slot === c.slot && x.semester === c.semester);
+      const dup = [...cohorts.values()].some((x) => x.courseCode === c.courseCode && x.facultyName.toLowerCase() === c.facultyName.toLowerCase() && x.slot === c.slot && x.semester === c.semester && (x.courseType ?? "") === (c.courseType ?? ""));
       if (dup) return "duplicate";
       const r = { ...c, id: String(cohorts.size + 1).padStart(24, "a") };
       cohorts.set(r.id, r); return r;
+    },
+    async upsertSyncedCohort(c) {
+      const existing = [...cohorts.values()].find((x) =>
+        x.courseCode === c.courseCode.toUpperCase() &&
+        x.facultyName.toLowerCase() === c.facultyName.trim().toLowerCase() &&
+        x.slot === c.slot.toUpperCase() &&
+        x.semester === c.semester &&
+        (x.courseType ?? "") === (c.courseType ?? "")
+      );
+      if (!existing) {
+        const r = { ...c, courseCode: c.courseCode.toUpperCase(), slot: c.slot.toUpperCase(), facultyName: c.facultyName.trim(), id: String(cohorts.size + 1).padStart(24, "a") };
+        cohorts.set(r.id, r);
+        return r;
+      }
+      const seen = new Set(existing.assessments.map((a) => a.code));
+      for (const a of c.assessments) {
+        if (!seen.has(a.code)) {
+          existing.assessments.push(a);
+          seen.add(a.code);
+        }
+      }
+      if (c.courseTitle && !existing.courseTitle) existing.courseTitle = c.courseTitle;
+      return existing;
     },
     async listCohorts(f) {
       return [...cohorts.values()].filter((c) =>

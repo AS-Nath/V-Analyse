@@ -22,9 +22,11 @@
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^4.17.21",
+    "@types/jsdom": "^30.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
     "@types/supertest": "^7.2.1",
+    "jsdom": "^31.2.0",
     "supertest": "^7.3.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
